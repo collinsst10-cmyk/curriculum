@@ -1096,13 +1096,22 @@ function exportCal() {
  * 이벤트
  * ========================================================= */
 const RENDER = { home: renderHome, data: () => {}, admin: () => {}, info: renderInfo, cal: renderCal, days: renderDays, hours: renderHours, table: renderTable };
-const GROUP_FIRST = { home: 'home', haksa: 'hview', schoolinfo: 'school', curr: 'cal', tt: 'tt', act: 'act', kclass: 'kmig', cls: 'roster', learning: 'learning-support', stats: 'stats1', log: 'log', data: 'data', admin: 'admin' };
+const GROUP_FIRST = { home: 'home', haksa: 'hview', schoolinfo: 'school', curr: 'cal', tt: 'tt', act: 'act', kclass: 'kmig', cls: 'roster', learning: 'learning-support', stats: 'stats1', log: 'log', development: 'research-school', participation: 'vote', data: 'data', admin: 'admin' };
 // 화면별 접근 확인: false = HOME으로, 문자열 = 그 화면으로 (status.js·log.js가 등록)
 const TAB_GUARDS = {};
 const lastInGroup = {};
 let curTab = 'home';
 
-function groupOf(t) { const b = document.querySelector(`#tabs [data-tab="${t}"]`); return b ? b.dataset.group : 'home'; }
+function groupOf(t) {
+  const button = document.querySelector('#tabs [data-tab="' + t + '"], #statsTabs [data-tab="' + t + '"]');
+  return button?.dataset.group === 'stats' ? 'schoolinfo' : button?.dataset.group || 'home';
+}
+
+const canOpenStaffMenus = () => !!window.Cloud?.ready && !Cloud.isGeneral;
+for (const tab of ['research-school', 'research-contest', 'teacher-community', 'teacher-training', 'vote', 'survey']) {
+  RENDER[tab] = () => {};
+  TAB_GUARDS[tab] = canOpenStaffMenus;
+}
 
 /** 화면 전환. 로그인·승인이 필요한데 안 된 경우(App.locked) HOME 으로 */
 function showTab(t) {
@@ -1122,7 +1131,17 @@ function showTab(t) {
   tabs.hidden = g === 'home' || document.querySelectorAll(`#tabs [data-group="${g}"]`).length < 2;
   const adminNow = !!(window.App.isAdmin && window.App.isAdmin());
   const tabOk = tb => !TAB_GUARDS[tb] || TAB_GUARDS[tb]() === true;
-  tabs.querySelectorAll('button').forEach(b => { b.hidden = b.dataset.group !== g || (b.classList.contains('admin-tab') && !adminNow) || !tabOk(b.dataset.tab); b.classList.toggle('active', b.dataset.tab === t); });
+  const statsActive = !!$('statsTabs').querySelector('[data-tab="' + t + '"]');
+  tabs.querySelectorAll('button').forEach(b => {
+    const statsLink = b.dataset.go === 'stats';
+    b.hidden = b.dataset.group !== g || (b.classList.contains('admin-tab') && !adminNow) || !tabOk(statsLink ? 'stats-menu' : b.dataset.tab);
+    b.classList.toggle('active', statsLink ? statsActive : b.dataset.tab === t);
+  });
+  $('statsTabs').hidden = !statsActive;
+  $('statsTabs').querySelectorAll('button').forEach(b => {
+    b.hidden = (b.classList.contains('admin-tab') && !adminNow) || !tabOk(b.dataset.tab);
+    b.classList.toggle('active', b.dataset.tab === t);
+  });
   document.querySelectorAll('.tab').forEach(s => s.classList.toggle('active', s.id === 'tab-' + t));
   if (location.hash.slice(1) !== t) history.pushState(null, '', '#' + t);
   window.tabFresh = fresh; RENDER[t](); window.tabFresh = false;
@@ -1133,7 +1152,7 @@ function showTab(t) {
 /** 상위 메뉴를 누르면 늘 그 메뉴의 첫 하위 메뉴(보이는 것 중 맨 앞)로 감 — 전에 보던 하위 메뉴·화면에 머물지 않음 */
 function goGroup(g) {
   const adminNow = !!(window.App.isAdmin && window.App.isAdmin());
-  const btn = [...document.querySelectorAll(`#tabs [data-group="${g}"]`)].find(b =>
+  const btn = [...document.querySelectorAll('#tabs [data-tab], #statsTabs [data-tab]')].filter(b => b.dataset.group === g).find(b =>
     !(b.classList.contains('admin-tab') && !adminNow) && (!TAB_GUARDS[b.dataset.tab] || TAB_GUARDS[b.dataset.tab]() === true));
   window.tabFresh = true;   // 각 화면 안의 작은 메뉴(예: 학교사용환경설정 › 학급 현황 설정)도 처음으로
   showTab(btn ? btn.dataset.tab : GROUP_FIRST[g] || 'home');
@@ -1294,7 +1313,7 @@ function rerenderKeepFocus(fn) {
 const toNum = v => Math.max(0, parseInt(String(v).replace(/[^0-9]/g, ''), 10) || 0);
 
 function bind() {
-  $('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) showTab(b.dataset.tab); });
+  for (const id of ['tabs', 'statsTabs']) $(id).addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) showTab(b.dataset.tab); });
   document.addEventListener('click', e => {
     const g = e.target.closest('[data-go]');
     if (g) { e.preventDefault(); goGroup(g.dataset.go); return; }

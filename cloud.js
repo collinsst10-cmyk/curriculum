@@ -140,6 +140,7 @@
   function refreshUi() {
     renderWho();
     $('navAdmin').hidden = !effAdmin();
+    $('navDevelopment').hidden = $('navParticipation').hidden = !canOpenStaffMenus();
     $('homeAdmin').hidden = !effAdmin();
     // 운영자: '선생님 화면 보기' 단추 / 개발자: 권한 고르기
     $('btnPreview').hidden = !(admin && !developer && access === 'approved');

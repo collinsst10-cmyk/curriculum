@@ -49,8 +49,9 @@
   const isWriter = () => !!(window.LogRoles && LogRoles.isWriter());
   TAB_GUARDS.stats1 = TAB_GUARDS.stats2 = () => isAdm() ? true : isKOwner() ? 'stats3' : isWriter() ? 'stats4' : false;
   TAB_GUARDS.stats3 = () => canMigrant();
+  TAB_GUARDS['stats-menu'] = () => canMigrant() || isWriter();
   function refreshNav() {
-    $('navStats').hidden = !(canMigrant() || isWriter());
+    $('navStats').hidden = groupOf(curTab) !== 'schoolinfo' || !TAB_GUARDS['stats-menu']();
     if (['stats1', 'stats2', 'stats3', 'stats4'].includes(curTab) && TAB_GUARDS[curTab]() !== true) showTab(curTab);
   }
 

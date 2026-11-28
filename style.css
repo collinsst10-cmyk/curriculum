@@ -935,6 +935,8 @@ main:has(#tab-home.active) { max-width: none; padding: 0 0 24px; }
 .mainnav { gap: 2px; margin-left: 16px; padding-left: 12px; min-width: 0; }
 .mainnav button { padding: 10px 10px; font-size: 15px; }
 .topbar .actions { flex: none; }
+#mainNav { min-width: 0; margin-right: 10px; }
+#statsTabs { margin-top: 6px; }
 @media (max-width: 1500px) { .mainnav button { padding: 9px 7px; font-size: 14px; } .topbar .btn { padding-left: 10px; padding-right: 10px; } #saveState, #cloudState { display: none; } }
 /* 교직원 표: 긴 직종명은 세로 쓰기(원본 양식처럼) */
 .sf-table th.vt { writing-mode: vertical-rl; text-orientation: upright; letter-spacing: -.5px; padding: 8px 4px; min-width: 34px; height: 110px; vertical-align: middle; }

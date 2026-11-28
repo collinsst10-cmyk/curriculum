@@ -6,7 +6,7 @@
 <title>용원초등학교 교육과정 편성 도우미</title>
 <link rel="icon" type="image/png" href="assets/emblem.png">
 <link rel="apple-touch-icon" href="assets/emblem.png">
-<link rel="stylesheet" href="style.css?v=email-access-1">
+<link rel="stylesheet" href="style.css?v=menu-groups-1">
 <link rel="stylesheet" href="behavior.css?v=20261127224336">
 </head>
 <body>
@@ -22,9 +22,9 @@
     <button data-go="cls">학급 관리</button>
     <button data-go="learning" id="navLearning" hidden>기초학력관리</button>
     <button data-go="kclass">이주배경학생</button>
-    <button data-go="data" class="admin-only">자료 관리</button>
-    <button data-go="stats" id="navStats" hidden>학교 현황</button>
     <button data-go="log" id="navLog" hidden>학교 일지</button>
+    <button data-go="development" id="navDevelopment" hidden>역량개발</button>
+    <button data-go="participation" id="navParticipation" hidden>투표·설문</button>
     <button data-go="admin" id="navAdmin" hidden>관리자</button>
   </nav>
   <div class="actions">
@@ -51,6 +51,7 @@
   <button data-tab="school" data-group="schoolinfo">기본 정보</button>
   <button data-tab="purchase" data-group="schoolinfo">물품 구입</button>
   <button data-tab="schoolstructure" data-group="schoolinfo">학교 구조</button>
+  <button data-go="stats" data-group="schoolinfo" id="navStats" hidden>학교 현황</button>
   <button data-tab="env" data-group="curr" class="admin-tab">학교사용환경설정</button>
   <button data-tab="cal" data-group="curr" class="admin-tab">학사일정 편성</button>
   <button data-tab="event" data-group="curr" class="admin-tab">교내행사</button>
@@ -62,18 +63,32 @@
   <button data-tab="jd" data-group="tt">③ 교과전담</button>
   <button data-tab="kmig" data-group="kclass">이주배경학생 현황</button>
   <button data-tab="kclass" data-group="kclass">한국어학급 운영</button>
-  <button data-tab="data" data-group="data">클라우드·백업·내보내기</button>
-  <button data-tab="stats1" data-group="stats" class="admin-tab">① 학생 현황</button>
-  <button data-tab="stats2" data-group="stats" class="admin-tab">② 교직원 현황</button>
-  <button data-tab="stats3" data-group="stats">③ 이주배경학생 현황</button>
-  <button data-tab="stats4" data-group="stats">④ 전입·전출</button>
   <button data-tab="log" data-group="log">학교 일지 작성</button>
   <button data-tab="cover" data-group="log">보결 관리</button>
   <button data-tab="admin" data-group="admin">가입자 관리</button>
   <button data-tab="site" data-group="admin">홈페이지 관리</button>
+  <button data-tab="data" data-group="admin">자료 관리</button>
+  <button data-tab="research-school" data-group="development">연구학교</button>
+  <button data-tab="research-contest" data-group="development">연구대회</button>
+  <button data-tab="teacher-community" data-group="development">전문적학습공동체</button>
+  <button data-tab="teacher-training" data-group="development">교원연수</button>
+  <button data-tab="vote" data-group="participation">투표</button>
+  <button data-tab="survey" data-group="participation">설문</button>
+</nav>
+<nav class="tabs" id="statsTabs" aria-label="학교 현황" hidden>
+  <button data-tab="stats1" data-group="stats" class="admin-tab">① 학생 현황</button>
+  <button data-tab="stats2" data-group="stats" class="admin-tab">② 교직원 현황</button>
+  <button data-tab="stats3" data-group="stats">③ 이주배경학생 현황</button>
+  <button data-tab="stats4" data-group="stats">④ 전입·전출</button>
 </nav>
 
 <main>
+  <section class="tab" id="tab-research-school"><div class="card"><h2>연구학교</h2></div></section>
+  <section class="tab" id="tab-research-contest"><div class="card"><h2>연구대회</h2></div></section>
+  <section class="tab" id="tab-teacher-community"><div class="card"><h2>전문적학습공동체</h2></div></section>
+  <section class="tab" id="tab-teacher-training"><div class="card"><h2>교원연수</h2></div></section>
+  <section class="tab" id="tab-vote"><div class="card"><h2>투표</h2></div></section>
+  <section class="tab" id="tab-survey"><div class="card"><h2>설문</h2></div></section>
   <!-- 인쇄할 때만 보이는 머리글 -->
   <div class="print-head">
     <img src="assets/logo-transparent.webp" alt="용원초등학교">
@@ -988,10 +1003,10 @@
 </dialog>
 
 <script src="data.js?v=20261127224336"></script>
-<script src="app.js?v=email-access-1"></script>
+<script src="app.js?v=menu-groups-1"></script>
 <script src="features.js?v=20261127224336"></script>
 <script src="cloud-config.js?v=20261127224336"></script>
-<script src="cloud.js?v=email-access-1"></script>
+<script src="cloud.js?v=menu-groups-1"></script>
 <script src="activities.js?v=20261127224336"></script>
 <script src="operating-calendar.js?v=20261127224336"></script>
 <script src="haksa.js?v=website-card-1"></script>
@@ -1006,7 +1021,7 @@
 <script src="kclass.js?v=20261127224336"></script>
 <script src="hwpx.js?v=20261127224336"></script>
 <script src="home.js?v=20261127224336"></script>
-<script src="status.js?v=roster-dashboard-1"></script>
+<script src="status.js?v=menu-groups-1"></script>
 <script src="log.js?v=admin-roster-1"></script>
 <script src="cover.js?v=20261127224336"></script>
 <script src="transfer.js?v=admin-roster-1"></script>
