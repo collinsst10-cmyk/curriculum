@@ -1844,8 +1844,8 @@ th.kc-col { color: #5b21b6; }
 
 .su-field { display: grid; gap: 8px; margin-bottom: 18px; }
 .su-field > span { font-size: 13px; color: #6b7488; font-family: var(--f6); letter-spacing: .02em; }
-.su-field input[type="text"] { font: inherit; font-size: 18px; padding: 14px 16px; border: 1.5px solid #dfe4ee; border-radius: 14px; background: #fafbfd; transition: border-color .15s, background .15s, box-shadow .15s; }
-.su-field input[type="text"]:focus { outline: none; border-color: var(--nv); background: #fff; box-shadow: 0 0 0 4px rgba(21, 48, 107, .08); }
+.su-field input:is([type="text"], [type="email"], [type="password"]) { font: inherit; font-size: 18px; padding: 14px 16px; border: 1.5px solid #dfe4ee; border-radius: 14px; background: #fafbfd; transition: border-color .15s, background .15s, box-shadow .15s; }
+.su-field input:is([type="text"], [type="email"], [type="password"]):focus { outline: none; border-color: var(--nv); background: #fff; box-shadow: 0 0 0 4px rgba(21, 48, 107, .08); }
 .su-kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .su-kind { cursor: pointer; }
 .su-kind input { position: absolute; opacity: 0; pointer-events: none; }

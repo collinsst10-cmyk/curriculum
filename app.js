@@ -1313,7 +1313,7 @@ function bind() {
       await App.unlockSchool();
       if (curTab === 'school') { updateSchoolEditControls(); $('inSchool').focus(); }
     } catch {
-      $('schoolUnlockStatus').textContent = '계정 확인을 완료하지 못했습니다. 같은 Google 계정으로 다시 시도해 주세요.';
+      $('schoolUnlockStatus').textContent = '계정 확인을 완료하지 못했습니다. 현재 계정의 비밀번호를 확인한 뒤 다시 시도해 주세요.';
     } finally { button.disabled = false; }
   });
   $('inSchool').addEventListener('input', e => { if (canEditSchool()) { state.school.name = e.target.value; save(); } });

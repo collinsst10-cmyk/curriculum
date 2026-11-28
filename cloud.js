@@ -19,7 +19,7 @@
   let fb = null;            // { auth, db, A, F }
   let fbFailed = false;
   let user = null;
-  let access = 'unknown';   // unknown | signedout | none | pending | approved
+  let access = 'unknown';   // unknown | signedout | verify | none | pending | approved
   let admin = false;
   let profileName = '';     // 가입 때 등록한 이름
   let position = {};       // 직위 { posType:'homeroom'|'subject'|'', posCls:'1-2', posSubj:'영어', head:'교무부장'|'연구부장'|'' } (allowed 문서)
@@ -90,13 +90,13 @@
 
   /* ---------- app.js 와의 연결 ---------- */
   Object.assign(window.App, {
-    /** 로그인·승인 전이면 메뉴 잠금 (연결 실패 시에는 이 PC 모드로 허용) */
-    locked: () => REQUIRE && !fbFailed && (access !== 'approved' || isApplicantPreview()),
+    /** 인증이 필요한 사이트는 연결이 끊겼을 때도 메뉴를 잠근다. */
+    locked: () => REQUIRE && (access !== 'approved' || isApplicantPreview()),
     isAdmin: effAdmin,
     canEditSchool: () => !window.FIREBASE_CONFIG || (effAdmin() && ((developer && viewRole !== 'operator') || Date.now() < schoolEditUntil)),
     unlockSchool,
-    /** 'admin' 편성·편집 / 'teacher' 조회 전용 / 'none' 로그인·승인 전. 클라우드를 안 쓰면 이 PC 도구로 'admin' */
-    role: () => (!window.FIREBASE_CONFIG || fbFailed) ? 'admin' : (user && access === 'approved') ? (effAdmin() ? 'admin' : 'teacher') : 'none',
+    /** 클라우드 설정이 없는 로컬 도구에만 오프라인 관리자 모드를 허용한다. */
+    role: () => !window.FIREBASE_CONFIG ? 'admin' : (user && access === 'approved') ? (effAdmin() ? 'admin' : 'teacher') : 'none',
     renderGate,
   });
   RENDER.data = () => renderPanel($('dataCloud'));
@@ -165,15 +165,18 @@
     if (!window.FIREBASE_CONFIG) { refreshUi(); return; }
     setStatus('☁ 연결 중…');
     try {
+      if (legacyHost()) { access = 'signedout'; setStatus('새 사이트에서 로그인해 주세요'); refreshUi(); return; }
       const [app, auth, fs] = await Promise.all([
         import(SDK + 'firebase-app.js'), import(SDK + 'firebase-auth.js'), import(SDK + 'firebase-firestore.js'),
       ]);
       const a = app.initializeApp(window.FIREBASE_CONFIG);
-      fb = { auth: auth.getAuth(a), db: fs.getFirestore(a), A: auth, F: fs };
+      const browserAuth = auth.getAuth(a);
+      await auth.setPersistence(browserAuth, auth.browserSessionPersistence);
+      fb = { auth: browserAuth, db: fs.getFirestore(a), A: auth, F: fs };
       auth.onAuthStateChanged(fb.auth, onAuth);
     } catch (e) {
       console.warn(e);
-      fbFailed = true; setStatus('☁ 연결 실패 (이 PC 모드)');
+      fbFailed = true; setStatus('☁ 인증 연결 실패');
       refreshUi();
     }
   }
@@ -188,12 +191,84 @@
     unsubReq = fb.F.onSnapshot(fb.F.collection(fb.db, 'requests'), s => { set(s.size); if (curTab === 'admin' && s.docChanges().some(c => c.type === 'added') && !document.querySelector('#adminBody :focus')) renderAdmin(); }, () => set(0));
   }
 
+  const IDLE_LIMIT = 10 * 60 * 1000;
+  const SESSION_LIMIT = 8 * 60 * 60 * 1000;
+  const SESSION_KEY = 'curriculum.authWindow';
+  let authWindow = null, authTimer = null, authEnding = false;
+
+  async function endAuthWindow(message) {
+    if (!fb || !user || authEnding) return;
+    authEnding = true;
+    clearTimeout(authTimer);
+    if (curTab !== 'home') App.pendingTab = curTab;
+    try {
+      await fb.A.signOut(fb.auth);
+      setStatus(message);
+    } catch {
+      setStatus('☁ 로그아웃 실패 · 다시 시도해 주세요');
+    } finally { authEnding = false; }
+  }
+
+  function checkAuthWindow(activity = false) {
+    if (!authWindow || authEnding) return;
+    const now = Date.now();
+    const deadline = Math.min(authWindow.lastActive + IDLE_LIMIT, authWindow.started + SESSION_LIMIT);
+    if (now >= deadline) {
+      void endAuthWindow('☁ 세션 종료 · 다시 로그인해 주세요');
+      return;
+    }
+    if (activity && now - authWindow.lastActive >= 1000) {
+      authWindow.lastActive = now;
+      sessionStorage.setItem(SESSION_KEY, JSON.stringify(authWindow));
+    }
+    clearTimeout(authTimer);
+    authTimer = setTimeout(checkAuthWindow, Math.min(authWindow.lastActive + IDLE_LIMIT, authWindow.started + SESSION_LIMIT) - now);
+  }
+
+  for (const event of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart']) {
+    document.addEventListener(event, () => checkAuthWindow(!document.hidden), { passive: true });
+  }
+  document.addEventListener('visibilitychange', () => checkAuthWindow());
+
   async function onAuth(u) {
+    clearTimeout(authTimer);
+    authWindow = null;
     lockSchool();
     user = u; admin = false;
     if (!u && unsubReq) { unsubReq(); unsubReq = null; }
-    if (!u) { closePlan(); access = 'signedout'; setStatus('☁ 로그인 필요'); refreshUi(); return; }
+    if (!u) {
+      sessionStorage.removeItem(SESSION_KEY);
+      closePlan(); access = 'signedout'; setStatus('☁ 로그인 필요'); refreshUi(); return;
+    }
+    access = 'unknown';
+    try {
+      const token = await u.getIdTokenResult();
+      if (user !== u) return;
+      if (token.signInProvider !== 'password') {
+        await endAuthWindow('☁ 이메일과 비밀번호로 다시 로그인해 주세요');
+        return;
+      }
+      const authStarted = Date.parse(token.authTime);
+      if (!Number.isFinite(authStarted)) throw new Error('Missing authentication time');
+      const now = Date.now();
+      let previous;
+      try { previous = JSON.parse(sessionStorage.getItem(SESSION_KEY)); } catch { previous = null; }
+      authWindow = previous?.uid === u.uid && Number.isFinite(previous.started) && Number.isFinite(previous.lastActive)
+        ? { uid: u.uid, started: Math.min(previous.started, authStarted), lastActive: previous.lastActive }
+        : { uid: u.uid, started: authStarted, lastActive: now };
+      if (now >= authWindow.started + SESSION_LIMIT || now >= authWindow.lastActive + IDLE_LIMIT) {
+        await endAuthWindow('☁ 세션 종료 · 다시 로그인해 주세요');
+        return;
+      }
+      sessionStorage.setItem(SESSION_KEY, JSON.stringify(authWindow));
+      checkAuthWindow();
+    } catch {
+      if (user === u) await endAuthWindow('☁ 인증 상태를 확인하지 못했습니다. 다시 로그인해 주세요');
+      return;
+    }
+    if (!u.emailVerified) { access = 'verify'; setStatus('☁ 이메일 인증 필요'); refreshUi(); return; }
     await checkAccess();
+    if (user !== u || authEnding) return;
     if (access === 'approved') {
       setStatus('☁ 로그인됨');
       if (admin) {
@@ -346,14 +421,158 @@
     return true;
   }
 
-  async function login() {
-    const A = fb.A, provider = new A.GoogleAuthProvider();
-    provider.setCustomParameters({ prompt: 'select_account' });
-    try { await A.signInWithPopup(fb.auth, provider); }
-    catch (e) {
-      if (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-this-environment') await A.signInWithRedirect(fb.auth, provider);
-      else if (e.code !== 'auth/popup-closed-by-user' && e.code !== 'auth/cancelled-popup-request') alert('로그인 실패: ' + (e.code === 'auth/unauthorized-domain' ? '이 주소가 Firebase 승인 도메인에 등록되지 않았습니다.' : e.message));
+  const MIN_PASSWORD = 15;
+  const LOGIN_EMAIL_KEY = 'curriculum.rememberedEmail';
+  const APPLICATION_KEY = 'curriculum.registration';
+  const LOGIN_LIMIT_KEY = 'curriculum.loginAttempts';
+  const MAIL_LIMIT_KEY = 'curriculum.mailRetryAt';
+  const LOGIN_LIMIT = 5;
+  const LOCK_DURATION = 10 * 60 * 1000;
+  const MAIL_DELAY = 60 * 1000;
+  let authPage = 'login', authMessage = '', authBusy = false, authEmailInput = '';
+
+  const legacyHost = () => location.hostname.endsWith('.github.io');
+  const authEmail = value => String(value || '').trim().toLowerCase();
+  const mailSettings = () => ({ url: new URL('./', location.href).href });
+  const applicationDraft = () => {
+    try { return JSON.parse(sessionStorage.getItem(APPLICATION_KEY)); } catch { return null; }
+  };
+
+  function loginAttempt(email, storage = localStorage, now = Date.now(), failed = false) {
+    let stored;
+    try { stored = JSON.parse(storage.getItem(LOGIN_LIMIT_KEY)); } catch { stored = null; }
+    let state = stored && Object.hasOwn(stored, email) ? stored[email] : null;
+    if (!state || state.expires <= now) state = { count: 0, expires: 0 };
+    if (failed && state.count < LOGIN_LIMIT) {
+      state = { count: state.count + 1, expires: now + LOCK_DURATION };
+      const active = Object.entries(stored || {}).filter(([, value]) => value?.expires > now);
+      storage.setItem(LOGIN_LIMIT_KEY, JSON.stringify(Object.fromEntries([...active.slice(-24), [email, state]])));
     }
+    return { remaining: LOGIN_LIMIT - state.count, seconds: state.count >= LOGIN_LIMIT ? Math.ceil((state.expires - now) / 1000) : 0 };
+  }
+
+  function clearLoginAttempts(email) {
+    try {
+      const stored = JSON.parse(localStorage.getItem(LOGIN_LIMIT_KEY));
+      if (stored && Object.hasOwn(stored, email)) { delete stored[email]; localStorage.setItem(LOGIN_LIMIT_KEY, JSON.stringify(stored)); }
+    } catch {}
+  }
+
+  async function login(form) {
+    const email = authEmail(form.elements.suEmail.value);
+    const status = loginAttempt(email);
+    if (status.seconds) throw new Error('입력이 제한되었습니다. ' + status.seconds + '초 후 다시 시도해 주세요.');
+    try {
+      await fb.A.signInWithEmailAndPassword(fb.auth, email, form.elements.suPassword.value);
+      clearLoginAttempts(email);
+      if (form.elements.suRemember.checked) localStorage.setItem(LOGIN_EMAIL_KEY, email);
+      else localStorage.removeItem(LOGIN_EMAIL_KEY);
+    } catch (error) {
+      if (['auth/wrong-password', 'auth/user-not-found', 'auth/invalid-credential', 'auth/invalid-login-credentials'].includes(error.code)) {
+        const next = loginAttempt(email, localStorage, Date.now(), true);
+        throw new Error(next.seconds ? '5회 실패하여 10분간 입력이 제한되었습니다.' : '이메일 또는 비밀번호를 확인해 주세요. 남은 횟수: ' + next.remaining + '회');
+      }
+      throw error;
+    } finally { form.elements.suPassword.value = ''; }
+  }
+
+  function getMailWait() {
+    return Math.max(0, Math.ceil((Number(localStorage.getItem(MAIL_LIMIT_KEY)) - Date.now()) / 1000));
+  }
+
+  async function sendAuthMail(send) {
+    const wait = getMailWait();
+    if (wait) throw new Error(wait + '초 후 이메일을 다시 요청할 수 있습니다.');
+    localStorage.setItem(MAIL_LIMIT_KEY, String(Date.now() + MAIL_DELAY));
+    fb.auth.languageCode = 'ko';
+    await send();
+  }
+
+  async function register(form) {
+    const data = readSignup(form);
+    const email = authEmail(form.elements.suEmail.value);
+    const password = form.elements.suPassword.value;
+    if (!data.name || !KINDS.some(([kind]) => kind === data.kind)
+        || Array.from(password).length < MIN_PASSWORD || password !== form.elements.suConfirm.value) {
+      throw new Error('이름, 사용자 유형, 비밀번호 설정 조건을 확인해 주세요.');
+    }
+    if (getMailWait()) throw new Error(getMailWait() + '초 후 다시 시도해 주세요.');
+    sessionStorage.setItem(APPLICATION_KEY, JSON.stringify({ email, ...data }));
+    let credential;
+    try { credential = await fb.A.createUserWithEmailAndPassword(fb.auth, email, password); }
+    catch (error) { sessionStorage.removeItem(APPLICATION_KEY); throw error; }
+    finally { form.elements.suPassword.value = form.elements.suConfirm.value = ''; }
+    try {
+      await sendAuthMail(() => fb.A.sendEmailVerification(credential.user, mailSettings()));
+      authMessage = '인증 메일을 보냈습니다. 이메일의 링크를 열어 주세요.';
+    } catch (error) {
+      authMessage = authError(error) + ' 인증 메일을 다시 요청할 수 있습니다.';
+    }
+    refreshUi();
+  }
+
+  function passwordField(name, label, autocomplete) {
+    return `<label class="su-field"><span>${label}</span><input name="${name}" type="password" autocomplete="${autocomplete}" maxlength="256" required></label>`;
+  }
+
+  function togglePasswords(form, control) {
+    form.querySelectorAll('input[data-password], input[type="password"], input[name="suPassword"], input[name="suConfirm"], input[name="suCurrent"]')
+      .forEach(input => { input.type = control.checked ? 'text' : 'password'; });
+  }
+
+  function askCurrentPassword(changePassword = false) {
+    const box = document.createElement('dialog');
+    box.className = 'dlg';
+    box.innerHTML = `<form class="signup-card"><div class="su-head"><h2>${changePassword ? '비밀번호 변경' : '운영자 비밀번호 확인'}</h2></div>
+      ${passwordField('suCurrent', '현재 비밀번호', 'current-password')}
+      ${changePassword ? passwordField('suPassword', '새 비밀번호', 'new-password') + passwordField('suConfirm', '새 비밀번호 재확인', 'new-password') : ''}
+      <label><input type="checkbox" data-show-password> 비밀번호 표시</label>
+      <p class="hint" aria-live="polite" data-password-hint></p>
+      <div class="su-foot"><button class="btn small" type="button" data-close-password>취소</button><button class="btn small primary">확인</button></div></form>`;
+    document.body.append(box);
+    const form = box.querySelector('form');
+    return new Promise(resolve => {
+      let result = null;
+      box.addEventListener('close', () => { form.reset(); box.remove(); resolve(result); }, { once: true });
+      form.addEventListener('change', event => {
+        if (event.target.matches('[data-show-password]')) togglePasswords(form, event.target);
+      });
+      form.addEventListener('input', () => { if (changePassword) showPasswordRequirements(form); });
+      form.querySelector('[data-close-password]').onclick = () => box.close();
+      form.onsubmit = event => {
+        event.preventDefault();
+        if (changePassword && !showPasswordRequirements(form)) return;
+        result = { current: form.elements.suCurrent.value, next: form.elements.suPassword?.value };
+        box.close();
+      };
+      box.showModal();
+      form.elements.suCurrent.focus();
+    });
+  }
+
+  function showPasswordRequirements(form) {
+    const value = form.elements.suPassword?.value || '';
+    const confirmation = form.elements.suConfirm?.value || '';
+    const enough = Array.from(value).length >= MIN_PASSWORD;
+    const matches = !!confirmation && confirmation === value;
+    form.querySelector('[data-password-hint]').textContent =
+      (enough ? '15자 이상 충족' : '비밀번호는 15자 이상이어야 합니다.') + ' · ' +
+      (matches ? '비밀번호 일치' : confirmation ? '비밀번호 불일치' : '비밀번호를 다시 입력해 주세요.');
+    return enough && matches;
+  }
+
+  async function reauthenticatePassword(account, value) {
+    await fb.A.reauthenticateWithCredential(account, fb.A.EmailAuthProvider.credential(account.email, value));
+  }
+
+  async function changeOwnPassword() {
+    const account = user;
+    const values = await askCurrentPassword(true);
+    if (!values || !account || account !== user) return;
+    await reauthenticatePassword(account, values.current);
+    await fb.A.updatePassword(account, values.next);
+    authMessage = '비밀번호를 변경했습니다. 새 비밀번호로 다시 로그인해 주세요.';
+    await endAuthWindow('☁ 비밀번호 변경 · 다시 로그인해 주세요');
   }
   function lockSchool() {
     clearTimeout(schoolEditTimer);
@@ -363,9 +582,9 @@
   async function unlockSchool() {
     if (!fb || !effAdmin() || !user) throw new Error('운영자 계정으로 로그인해 주세요.');
     const currentUser = user;
-    const provider = new fb.A.GoogleAuthProvider();
-    provider.setCustomParameters({ prompt: 'login', max_age: '0', login_hint: currentUser.email });
-    await fb.A.reauthenticateWithPopup(currentUser, provider);
+    const values = await askCurrentPassword();
+    if (!values || currentUser !== user) return;
+    await reauthenticatePassword(currentUser, values.current);
     const token = await currentUser.getIdTokenResult(true);
     if (user?.uid !== currentUser.uid || !effAdmin()) throw new Error('로그인 상태가 바뀌었습니다.');
     schoolEditUntil = Date.parse(token.authTime) + 10 * 60 * 1000;
@@ -404,6 +623,7 @@
     if (access === 'pending') await fb.F.deleteDoc(D('requests', myEmail())).catch(() => {});   // 고쳐서 다시 신청
     await fb.F.setDoc(D('requests', myEmail()), data);
     profileName = d.name; myReq = { ...data, requestedAt: null }; gateEdit = false;
+    sessionStorage.removeItem(APPLICATION_KEY);
     access = 'pending'; setStatus('☁ 승인 대기 중'); refreshUi();
   }
   async function cancelRequest() {
@@ -414,7 +634,7 @@
 
   /** 가입 흐름: 로그인 → 정보 입력 → 승인. at = 지금 단계(0~2), wait = 승인 검토 중 */
   function flow(at, wait) {
-    const steps = [['로그인', 'Google'], ['정보 입력', '이름 · 구분'], ['승인', '운영자']];
+    const steps = [['로그인', '이메일'], ['정보 입력', '이름 · 구분'], ['승인', '운영자']];
     const st = i => i < at ? 'done' : i === at ? (wait ? 'wait' : 'now') : 'next';
     const tag = { done: '완료', now: '지금', wait: '검토 중' };
     return `<ol class="su-flow" style="--p:${at / 2}">${steps.map(([t, s], i) => `<li class="${st(i)}">
@@ -422,19 +642,46 @@
       <b>${t}</b><small>${tag[st(i)] || s}</small></li>`).join('')}</ol>`;
   }
   const demoTag = demo => demo ? '<span class="su-demo">미리보기</span>' : '';
-  const GOOGLE = '<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>';
-
-  /** 가입 양식 (신청 / 정보 수정 / 개발자 미리보기) */
-  function signupForm(prev, demo) {
-    const p = prev || {}, ok = p.name && KINDS.some(([k]) => k === p.kind);
-    return `<div class="signup-card">${demoTag(demo)}${flow(1)}
-      <div class="su-head"><h2>선생님 등록</h2><span class="su-mail">${esc(myEmail())}</span></div>
-      <label class="su-field"><span>이름</span><input name="suName" type="text" maxlength="30" placeholder="실명" value="${esc(p.name || '')}" autocomplete="name"></label>
-      <div class="su-field"><span>구분</span><div class="su-kinds" role="radiogroup">${KINDS.map(([k, n]) =>
-        `<label class="su-kind"><input type="radio" name="suKind" value="${k}" ${p.kind === k ? 'checked' : ''}><span>${n}</span></label>`).join('')}</div></div>
-      <button class="su-submit" data-act="request" ${ok ? '' : 'disabled'}>${gateEdit ? '수정해서 다시 신청' : '등록 신청'}</button>
-      <div class="su-foot">${gateEdit ? '<button class="su-link" data-act="editCancel">취소</button>' : ''}${demo ? '' : '<button class="su-link" data-act="logout">다른 계정으로 로그인</button>'}</div></div>`;
+  function kindChoices(p) {
+    return `<div class="su-field"><span>구분</span><div class="su-kinds" role="radiogroup">${KINDS.map(([k, n]) =>
+        `<label class="su-kind"><input type="radio" name="suKind" value="${k}" ${p.kind === k ? 'checked' : ''}><span>${n}</span></label>`).join('')}</div></div>`;
   }
+
+  function signupForm(prev, demo, create = false) {
+    const p = prev || {}, ok = p.name && KINDS.some(([k]) => k === p.kind);
+    return `<form class="signup-card" data-auth-form="${create ? 'register' : 'request'}">${demoTag(demo)}${flow(create ? 0 : 1)}
+      <div class="su-head"><h2>${create ? '회원가입' : '선생님 등록'}</h2><span class="su-mail">${create ? '' : esc(myEmail())}</span></div>
+      ${create ? emailField() : ''}
+      <label class="su-field"><span>이름</span><input name="suName" type="text" maxlength="30" placeholder="실명" value="${esc(p.name || '')}" autocomplete="name" required></label>
+      ${kindChoices(p)}
+      ${create ? passwordField('suPassword','비밀번호','new-password') + passwordField('suConfirm','비밀번호 재확인','new-password')
+        + '<label><input type="checkbox" data-show-password> 비밀번호 표시</label><p class="hint" data-password-hint aria-live="polite">비밀번호 15자 이상</p>' : ''}
+      <p class="hint" data-auth-status role="status"></p>
+      <button type="submit" class="su-submit" ${ok ? '' : 'disabled'}>${create ? '인증 메일 보내기' : gateEdit ? '수정해서 다시 신청' : '등록 신청'}</button>
+      <div class="su-foot">${gateEdit ? '<button type="button" class="su-link" data-act="editCancel">취소</button>' : ''}${demo ? '' : create
+        ? '<button type="button" class="su-link" data-act="loginPage">로그인</button>'
+        : '<button type="button" class="su-link" data-act="logout">다른 계정으로 로그인</button>'}</div></form>`;
+  }
+
+  function emailField() {
+    return `<label class="su-field"><span>이메일</span><input name="suEmail" type="email" value="${esc(authEmailInput || localStorage.getItem(LOGIN_EMAIL_KEY) || '')}" autocomplete="username" maxlength="254" required></label>`;
+  }
+
+  function passwordLoginForm() {
+    const reset = authPage === 'reset';
+    return `<form class="signup-card" data-auth-form="${reset ? 'reset' : 'login'}">
+      <div class="su-head center"><h2>${reset ? '비밀번호 찾기 · 기존 계정 전환' : '로그인'}</h2></div>${emailField()}
+      ${reset ? '<p class="hint">기존 가입 이메일로 링크를 요청하세요. 계정 전환도 이 링크에서 진행합니다.</p>'
+        : passwordField('suPassword','비밀번호','current-password')
+          + '<label><input type="checkbox" data-show-password> 비밀번호 표시</label> <label><input type="checkbox" name="suRemember"'
+          + (localStorage.getItem(LOGIN_EMAIL_KEY) ? ' checked' : '') + '> 이메일 기억하기</label><p class="hint">공용 PC에서는 브라우저에 비밀번호를 저장하지 마세요.</p>'}
+      <p class="hint" data-auth-status role="status">${esc(authMessage)}</p>
+      ${reset ? '' : '<p class="hint" data-login-countdown></p>'}
+      <button type="submit" class="su-submit">${reset ? '재설정 메일 보내기' : '로그인'}</button>
+      <div class="su-foot">${reset ? '<button type="button" class="su-link" data-act="loginPage">로그인</button>'
+        : '<button type="button" class="su-link" data-act="resetPage">비밀번호 찾기 · 기존 계정 전환</button> <button type="button" class="su-link" data-act="registerPage">회원가입</button>'}</div></form>`;
+  }
+
   function pendingCard(r, demo) {
     r = r || {};
     return `<div class="signup-card">${demoTag(demo)}${flow(2, true)}
@@ -450,15 +697,24 @@
    * ========================================================= */
   function renderGate(el) {
     if (!window.FIREBASE_CONFIG) { el.innerHTML = ''; return; }
-    if (fbFailed) { el.innerHTML = `<div class="gate warn">클라우드에 연결하지 못해 <b>이 PC 저장 모드</b>로 동작합니다.</div>`; return; }
+    if (legacyHost()) {
+      el.innerHTML = '<div class="gate">새 로그인 주소는 <a href="https://school-curriculum-478ba.web.app/">용원초등학교 교육과정</a>에서 확인할 수 있습니다.</div>';
+      return;
+    }
+    if (fbFailed) { el.innerHTML = `<div class="gate warn">인증 서버에 연결하지 못했습니다. 연결 상태를 확인한 뒤 새로고침해 주세요.</div>`; return; }
     if (!fb || access === 'unknown') { el.innerHTML = `<div class="gate">연결 중…</div>`; return; }
     if (isApplicantPreview()) {
       el.innerHTML = previewStep === 'pending' ? pendingCard(myReq || { name: '홍길동', kind: 'staff' }, true) : signupForm(myReq, true);
     } else if (access === 'signedout') {
-      el.innerHTML = `<div class="signup-card">${flow(0)}<div class="su-head center"><h2>로그인</h2></div>
-        <button class="su-submit google" data-act="login">${GOOGLE}Google 계정으로 로그인</button></div>`;
+      el.innerHTML = authPage === 'register' ? signupForm(null, false, true) : passwordLoginForm();
+    } else if (access === 'verify') {
+      el.innerHTML = `<div class="signup-card"><div class="su-head"><h2>이메일 인증</h2><span class="su-mail">${esc(myEmail())}</span></div>
+        <p class="hint">${esc(authMessage || '이메일에서 인증 링크를 연 뒤 인증을 확인해 주세요.')}</p>
+        <button class="su-submit" data-act="verified">인증 확인</button>
+        <div class="su-foot"><button class="su-link" data-act="resend">인증 메일 재발송</button><button class="su-link" data-act="logout">로그아웃</button></div></div>`;
     } else if (access === 'none' || (access === 'pending' && gateEdit)) {
-      el.innerHTML = signupForm(gateEdit ? myReq : null, false);
+      const draft = applicationDraft();
+      el.innerHTML = signupForm(gateEdit ? myReq : draft?.email === myEmail() ? draft : null, false);
     } else if (access === 'pending') {
       el.innerHTML = pendingCard(myReq, false);
     } else {
@@ -467,16 +723,65 @@
         <p>${cur ? `열린 문서: <b>${esc(cur.meta.title)}</b>` : '열린 클라우드 문서가 없습니다. <a href="#data">자료 관리</a>에서 문서를 만들거나 여세요.'}</p></div>`;
     }
     el.onclick = gateAction;
-    // 이름·구분을 모두 채우면 신청 단추가 켜짐
-    const sync = () => {
-      const card = el.querySelector('.signup-card'), btn = card && card.querySelector('[data-act="request"]'); if (!btn) return;
-      const d = readSignup(card); btn.disabled = !(d.name && d.kind);
+    const loginForm = el.querySelector('form[data-auth-form="login"]');
+    const syncLoginLimit = () => {
+      if (!loginForm?.isConnected) return false;
+      const limit = loginAttempt(authEmail(loginForm.elements.suEmail.value));
+      const countdown = loginForm.querySelector('[data-login-countdown]');
+      countdown.textContent = limit.seconds ? '다시 입력할 수 있기까지 ' + limit.seconds + '초' : '';
+      loginForm.elements.suPassword.disabled = !!limit.seconds;
+      loginForm.querySelector('[type="submit"]').disabled = authBusy || !!limit.seconds;
+      return true;
     };
-    el.oninput = sync; el.onchange = sync;
-    el.onkeydown = e => {
-      if (e.key !== 'Enter' || e.target.name !== 'suName') return;
-      e.preventDefault(); const b = el.querySelector('[data-act="request"]'); if (b && !b.disabled) b.click();
+    if (loginForm) {
+      syncLoginLimit();
+      const timer = setInterval(() => { if (!syncLoginLimit()) clearInterval(timer); }, 1000);
+    }
+    el.oninput = el.onchange = event => {
+      const form = el.querySelector('form[data-auth-form]');
+      if (!form) return;
+      if (event.target.name === 'suEmail') { authEmailInput = event.target.value; syncLoginLimit(); }
+      if (event.target.matches('[data-show-password]')) togglePasswords(form, event.target);
+      if (form.dataset.authForm === 'register' || form.dataset.authForm === 'request') {
+        const data = readSignup(form);
+        const validPassword = form.dataset.authForm !== 'register' || showPasswordRequirements(form);
+        form.querySelector('[type="submit"]').disabled = !(data.name && data.kind && validPassword);
+      }
     };
+    el.onsubmit = async event => {
+      event.preventDefault();
+      const form = event.target;
+      if (authBusy || legacyHost() || !form.matches('[data-auth-form]')) return;
+      const status = form.querySelector('[data-auth-status]');
+      const button = form.querySelector('[type="submit"]');
+      authBusy = button.disabled = true;
+      try {
+        switch (form.dataset.authForm) {
+          case 'login': await login(form); break;
+          case 'register': await register(form); break;
+          case 'request': await requestAccess(form); break;
+          case 'reset': {
+            const email = authEmail(form.elements.suEmail.value);
+            try { await sendAuthMail(() => fb.A.sendPasswordResetEmail(fb.auth, email, mailSettings())); }
+            catch (error) { if (error.code !== 'auth/user-not-found') throw error; }
+            status.textContent = '등록된 이메일이면 재설정 링크가 발송됩니다. 로그인 후 이메일 인증이 필요한 경우 안내에 따라 진행해 주세요.';
+            break;
+          }
+        }
+      } catch (error) { status.textContent = authError(error); }
+      finally { authBusy = button.disabled = false; syncLoginLimit(); }
+    };
+  }
+
+  function authError(error) {
+    switch (error.code) {
+      case 'auth/email-already-in-use': return '이미 등록된 이메일입니다. 로그인 또는 비밀번호 찾기를 이용해 주세요.';
+      case 'auth/too-many-requests': return '요청이 많아 잠시 제한되었습니다. 나중에 다시 시도해 주세요.';
+      case 'auth/network-request-failed': return '네트워크 연결을 확인해 주세요.';
+      case 'auth/weak-password': return '비밀번호 조건을 확인해 주세요.';
+      case 'auth/operation-not-allowed': return '이메일 로그인이 아직 활성화되지 않았습니다.';
+      default: return error.code ? '인증 요청에 실패했습니다. 잠시 후 다시 시도해 주세요.' : error.message;
+    }
   }
 
   async function gateAction(e) {
@@ -484,7 +789,16 @@
     const card = b.closest('.signup-card') || b.closest('.gate');
     try {
       switch (b.dataset.act) {
-        case 'login': await login(); break;
+        case 'loginPage': case 'registerPage': case 'resetPage':
+          authPage = b.dataset.act.replace('Page', ''); authMessage = ''; renderGate(card.parentElement); break;
+        case 'verified':
+          await fb.A.reload(user);
+          await user.getIdToken(true);
+          await onAuth(user);
+          break;
+        case 'resend':
+          await sendAuthMail(() => fb.A.sendEmailVerification(user, mailSettings()));
+          authMessage = '인증 메일을 다시 보냈습니다.'; refreshUi(); break;
         case 'logout': await logout(); break;
         case 'request': await requestAccess(card); break;
         case 'edit': gateEdit = true; refreshUi(); break;
@@ -503,22 +817,28 @@
     if (!body) return;
     if (!window.FIREBASE_CONFIG) {
       body.innerHTML = `<p>클라우드가 설정되지 않았습니다. 지금은 <b>이 PC(브라우저)</b>에만 저장됩니다.</p>
-        <p class="hint"><code>cloud-config.js</code>에 Firebase 설정을 넣으면 구글 로그인으로 어디서나 같은 자료를 쓸 수 있습니다. (클라우드_설정_안내.md 참고)</p>`;
+        <p class="hint"><code>cloud-config.js</code>에 Firebase 설정을 넣으면 이메일과 비밀번호로 어디서나 같은 자료를 쓸 수 있습니다. (클라우드_설정_안내.md 참고)</p>`;
       return;
     }
     if (fbFailed) { body.innerHTML = `<p>클라우드 서버에 연결하지 못했습니다. 인터넷 연결 또는 학교 방화벽을 확인하세요.</p>`; return; }
     if (access !== 'approved') { renderGate(body); return; }
     if (!admin) {   // 선생님: 계정 정보만
       body.innerHTML = `<p><b>${esc(profileName || myEmail())}</b> 선생님 (${esc(myEmail())})</p>
-        <p class="hint">학사일정은 관리자가 정한 학교 공용 학사일정을 조회하고, 학사일정 › 신규 학사일정 등록에서 일정을 직접 신청할 수 있습니다.</p>
-        <button class="btn small" data-c="logout">로그아웃</button>`;
-      body.onclick = async e => { const b = e.target.closest('[data-c="logout"]'); if (b) { await logout(); if (dlg.open) dlg.close(); } };
+        <p class="hint">사용자 유형: ${isGeneral() ? '일반 사용자' : '교내 교직원'}</p>
+        <button class="btn small" data-c="password">비밀번호 변경</button>
+        <button class="btn small" data-c="lock">화면 잠금</button> <button class="btn small" data-c="logout">로그아웃</button>`;
+      body.onclick = async e => {
+        const action = e.target.closest('[data-c]')?.dataset.c;
+        if (action === 'password') { try { await changeOwnPassword(); } catch (error) { alert(authError(error)); } }
+        if (action === 'lock') await endAuthWindow('☁ 화면 잠금 · 다시 로그인해 주세요');
+        if (action === 'logout') { await logout(); if (dlg.open) dlg.close(); }
+      };
       return;
     }
 
     body.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:10px">
-        <span>${esc(myEmail())} ${admin ? '<span class="pill ok">관리자</span>' : ''} · ${cur ? `열린 문서: <b>${esc(cur.meta.title)}</b>` : '열린 문서 없음 (이 PC 저장 모드)'}</span>
-        <span class="row">${cur ? '<button class="btn small" data-c="local">문서 닫기</button>' : ''}<button class="btn small" data-c="logout">로그아웃</button></span>
+        <span>${esc(profileName || myEmail())} (${esc(myEmail())}) ${admin ? '<span class="pill ok">관리자</span>' : ''} · ${cur ? `열린 문서: <b>${esc(cur.meta.title)}</b>` : '열린 문서 없음 (이 PC 저장 모드)'}</span>
+        <span class="row"><button class="btn small" data-c="password">비밀번호 변경</button>${cur ? '<button class="btn small" data-c="local">문서 닫기</button>' : ''}<button class="btn small" data-c="lock">화면 잠금</button> <button class="btn small" data-c="logout">로그아웃</button></span>
       </div>
       <button class="btn primary small" data-c="new">+ 지금 화면의 내용으로 새 문서 만들기</button>
       <h3>내 교육과정 문서</h3><div class="plist hint">불러오는 중…</div>`;
@@ -544,6 +864,8 @@
       const p = plans.find(x => x.id === b.dataset.id);
       try {
         switch (b.dataset.c) {
+          case 'password': try { await changeOwnPassword(); } catch (error) { alert(authError(error)); } return;
+          case 'lock': await endAuthWindow('☁ 화면 잠금 · 다시 로그인해 주세요'); return;
           case 'logout': await logout(); return;
           case 'local': closePlan(); localStorage.removeItem(LAST_PLAN_KEY); setStatus('☁ 로그인됨'); break;
           case 'new': await createPlan(); break;
