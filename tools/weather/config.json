@@ -3,6 +3,8 @@
   "grid": { "nx": 93, "ny": 74 },
   "station": { "name": "녹산동", "km": 4.3 },
   "everyMinutes": 30,
+  "mid": { "land": "11H20000", "temp": "11H20301" },
   "kmaDailyCap": 120,
+  "midDailyCap": 20,
   "airDailyCap": 60
 }
