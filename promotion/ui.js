@@ -143,21 +143,45 @@
     </section>
     <section class="p-page">${analysis(d)}${btn('up','반편성 작업　↑',false,'p-jump')}</section></div>`;
   }
-  const color={'남':'#517db4','여':'#ba6386','외국인':'#517db4','국내출생':'#459b98','중도입국':'#9b91c1','비이주배경':'#e4e9f0','미입력':'#dfe4ec','미도달':'#cc9540','해당 없음':'#bad5ea'};
-  const shade=k=>color[k]||['#517db4','#459b98','#9b91c1','#cc9540','#ad7290'][(parseInt(k)||1)%5];
-  function measure(items,n,chart){
-    if(!n)return '—';
-    return (chart?`<div class="p-bar">${items.map(([k,v])=>`<i style="flex:${v};background:${shade(k)}"></i>`).join('')}</div>`:'')+
-      items.map(([k,v])=>`<span class="p-key">${chart?`<i style="background:${shade(k)}"></i>`:''}${esc(k)} ${v}명 (${pct(v,n)})</span>`).join(' ');
-  }
+  const colors={'남':'#517db4','여':'#b65f83','외국인':'#517db4','국내출생':'#459b98','중도입국':'#9b91c1','비이주배경':'#e4e9f0','미입력':'#9da8b7','미도달':'#cc9540','해당 없음':'#e4e9f0'};
   function analysis(d){
-    const nums=d.groups.map(c=>c.students.length);
-    const row=(label,fn)=>`<tr><th>${label}</th>${d.groups.map(c=>'<td>'+fn(c)+'</td>').join('')}</tr>`;
-    return `<div class="p-strip"><strong>학급 구성 분석</strong>배정 ${d.total-d.left}명 기준 · 미배정 ${d.left}명 제외　최대 인원 차 ${nums.length?Math.max(...nums)-Math.min(...nums):0}명</div>
-    <div class="p-table"><table><thead>${row('분석 항목',c=>c.cls+'반　'+c.students.length+'명')}</thead><tbody>
-    ${[['성별','sex'],['이주배경','mig'],['기초학력','learning'],['기존 학급','origin'],['식생활','diet'],['보건','health'],['학습 지원','support'],['두드림','dodream']].map(([title,key],i)=>row(title,c=>measure(c.stats[key],c.students.length,i<4))).join('')}
-    ${row('부모 출신국',c=>'<details><summary>분포 보기</summary>'+measure(c.stats.countries,c.students.length,false)+'</details>')}
-    ${row('학급 요약',c=>c.stats.summary.map(esc).join('<br>'))}</tbody></table></div>`;
+    const groups=d.groups, sizes=groups.map(c=>c.students.length);
+    const total=sizes.reduce((a,b)=>a+b,0);
+    const rows=[
+      ['이주배경','mig',['외국인','국내출생','중도입국','비이주배경']],
+      ['기초학력','learning',['미도달','해당 없음']],
+      ['성별','sex',['남','여']]
+    ];
+    function cell(c,key,keys){
+      const n=c.students.length;
+      if(!n)return '<td>—</td>';
+      const counts=new Map(c.stats[key]), num=k=>counts.get(k)||0;
+      const labels=[...keys,'미입력'].filter(num);
+      const value=key==='mig'?keys.slice(0,3).reduce((s,k)=>s+num(k),0):num('미도달');
+      const main=key==='sex'?keys.map(k=>k+' <strong>'+num(k)+'</strong>명').join('　'):
+        (key==='learning'?'미도달 ':'')+'<strong>'+value+'</strong>명 <small>'+pct(value,n)+'</small>';
+      const detail=labels.map(k=>k+' '+num(k)+'명 ('+pct(num(k),n)+')').join(' · ');
+      return `<td><div class="pa-value">${num('미입력')===n?'미입력':main}${num('미입력')&&num('미입력')<n?'<small>미입력 '+num('미입력')+'명</small>':''}</div>
+        <div class="pa-track" role="img" aria-label="${detail}" title="${detail}">${labels.map(k=>`<i style="flex:${num(k)};background:${colors[k]}"></i>`).join('')}</div>
+        <div class="pa-detail">${labels.map(k=>`<span><i style="background:${colors[k]}"></i>${k} ${num(k)}명 · ${pct(num(k),n)}</span>`).join('')}</div></td>`;
+    }
+    const tips=[];
+    if(groups.length>1&&d.status==='편성 중'){
+      const lo=Math.min(...sizes),hi=Math.max(...sizes);
+      const room=n=>groups[sizes.indexOf(n)].cls+'반';
+      if(hi-lo>=2)tips.push(d.left?room(lo)+'에 미배정 학생을 먼저 배정하면 인원 차이를 줄일 수 있습니다.':
+        room(hi)+'과 '+room(lo)+'의 인원이 '+(hi-lo)+'명 차이 납니다. 배정을 조정해 보세요.');
+      if(!d.left&&total&&groups.every(c=>c.students.length&&!new Map(c.stats.learning).get('미입력'))){
+        const nums=groups.map(c=>new Map(c.stats.learning).get('미도달')||0);
+        const gap=Math.max(...nums)-Math.min(...nums);
+        if(gap>=2)tips.push('기초학력 미도달 인원이 반별로 최대 '+gap+'명 차이 납니다. 학습 지원 계획을 확인하세요.');
+      }
+    }
+    return `<div class="pa-head"><strong>학급 구성 분석</strong><span>배정 ${total}명 기준 · 미배정 ${d.left}명 제외</span>
+      <label><input type="checkbox"> 세부 수치</label></div>
+      <div class="p-table pa-panel"><table style="min-width:${120+groups.length*235}px"><thead><tr><th>분석 항목</th>${groups.map(c=>`<td>${c.cls}반　${c.students.length}명</td>`).join('')}</tr></thead>
+      <tbody>${rows.map(([label,key,keys])=>`<tr><th>${label}</th>${groups.map(c=>cell(c,key,keys)).join('')}</tr>`).join('')}</tbody></table></div>
+      ${tips.length?'<div class="pa-note"><b>개선사항</b><div>'+tips.join('<br>')+'</div></div>':''}`;
   }
   function settings(d){
     return `<form class="p-strip"><b>${d.year}학년도 ${d.grade}학년 ${d.total}명 → ${+d.year+1}학년도 ${d.grade+1}학년</b>

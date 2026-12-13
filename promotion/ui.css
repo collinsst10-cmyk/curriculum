@@ -57,3 +57,27 @@
     & .p-table {max-width:100%}
   }
 }
+#tab-promotion {
+  & .pa-head, & .pa-note {display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:10px 4px}
+  & .pa-head strong {font-size:21px;letter-spacing:-.04em}
+  & .pa-head span, & .pa-value small {color:#586c85;font-size:14px}
+  & .pa-head label {margin-left:auto;cursor:pointer}
+  & .pa-head input {accent-color:#183966;vertical-align:middle}
+  & .pa-panel {flex:0 1 auto;min-height:0}
+  & .pa-panel table {table-layout:fixed}
+  & .pa-panel th {width:120px}
+  & .pa-panel :is(th,td) {font-size:16px;padding:clamp(12px,2.3vh,26px) clamp(12px,1.5vw,28px)}
+  & .pa-panel thead :is(th,td) {padding-block:14px}
+  & .pa-panel tbody tr:last-child > * {border-bottom:0}
+  & .pa-value {display:flex;gap:6px;align-items:baseline;min-height:32px;flex-wrap:wrap;font-variant-numeric:tabular-nums}
+  & .pa-value strong {font-size:22px}
+  & .pa-value small {margin-left:5px}
+  & .pa-track {display:flex;overflow:hidden;height:14px;border-radius:5px;margin-top:7px}
+  & .pa-detail {display:none;gap:6px 15px;flex-wrap:wrap;margin-top:10px;color:#405673;font-size:13px}
+  & .pa-detail i {display:inline-block;width:9px;height:9px;margin-right:5px;border-radius:3px}
+  & .pa-head:has(input:checked)+.pa-panel .pa-detail {display:flex}
+  & .pa-note {padding:13px 18px;background:#eaf1fb;border-radius:12px;line-height:1.6}
+  & .pa-note b {color:#214c87}
+  & .pa-note div {flex:1;min-width:190px}
+  & .p-page:has(.pa-panel) .p-jump {margin-top:auto}
+}
