@@ -8,6 +8,7 @@
 <link rel="apple-touch-icon" href="assets/emblem.png">
 <link rel="stylesheet" href="style.css?v=menu-groups-1">
 <link rel="stylesheet" href="behavior.css?v=20261127224336">
+<link rel="stylesheet" href="promotion/ui.css">
 </head>
 <body>
 <header class="topbar">
@@ -43,6 +44,7 @@
 <nav class="tabs" id="tabs">
   <button data-tab="roster" data-group="cls">학생 관리</button>
   <button data-tab="student-records" data-group="cls">학교생활기록부</button>
+  <button data-tab="promotion" data-group="cls" hidden>진급·졸업 관리</button>
   <button data-tab="learning-support" data-group="learning">기초학력 학생 관리</button>
   <button data-tab="dodream" data-group="learning">두드림학교</button>
   <button data-tab="hview" data-group="haksa">학사일정</button>
@@ -490,6 +492,7 @@
     <div id="learningSupportRoster"></div>
   </section>
   <section id="tab-dodream" class="tab"><div id="dodreamRoster"></div></section>
+  <section id="tab-promotion" class="tab" aria-label="진급·졸업 관리"></section>
   <section id="tab-student-records" class="tab">
     <div class="rs-top"><h2 class="km-title">학교생활기록부</h2><div id="recordClassPicker"></div></div>
     <p id="recordRosterStatus" class="hint" role="status" hidden></p>
@@ -1029,7 +1032,8 @@
 <script src="behavior-data.js?v=20261127224336"></script>
 <script src="behavior-engine.js?v=20261127224336"></script>
 <script src="behavior-ui.js?v=20261127224336"></script>
-<script src="roster.js?v=learning-management-1"></script>
+<script src="roster.js?v=promotion-1"></script>
+<script src="promotion/ui.js"></script>
 <script src="roster-workbook.js?v=20261127224336"></script>
 <script src="roster-years.js?v=learning-management-1"></script>
 <script src="site.js?v=purchase-width-1"></script>

@@ -1,0 +1,94 @@
+#tab-promotion {
+  --blue:#183966;--line:#dde5ef;color:#182e50;font-size:14px;
+  & * {box-sizing:border-box}
+  & :is(.p-head,.p-strip,nav,h3){display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  & .p-head {margin:6px 0 14px}
+  & h2 {margin:0;font-size:clamp(19px,1.55vw,29px);letter-spacing:-.04em}
+  & .p-grow {flex:1}
+  & button,& input,& select {font:inherit;border:1px solid var(--line);border-radius:9px;padding:8px 12px;color:inherit;background:white}
+  & button, & summary {cursor:pointer}
+  & button:hover:not(:disabled), & button:focus-visible {outline:2px solid #729ad4}
+  & button:disabled {opacity:.5;cursor:default}
+  & nav {gap:3px;background:#e8eef6;padding:4px;border-radius:13px}
+  & nav button,& .p-jump {border:none;background:transparent;font-weight:600}
+  & .p-main {background:var(--blue);color:white}
+  & .p-strip,& article,& .p-table {background:white;border:1px solid var(--line);border-radius:14px}
+  & .p-strip {padding:14px 18px;gap:16px}
+  & .p-strip strong {font-size:19px}
+  & .p-strip b {color:#885a23}
+  & progress {width:64px;accent-color:#3674bf;height:10px}
+  & .p-scroll {overflow-y:auto;scroll-snap-type:y mandatory;overscroll-behavior:contain}
+  &.dragging .p-scroll {scroll-snap-type:none}
+  & .p-page {height:100%;display:flex;flex-direction:column;gap:10px;scroll-snap-align:start;scroll-snap-stop:always}
+  & .p-layout {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,3fr);gap:12px;flex:1;min-height:0}
+  & .p-layout.fold {grid-template-columns:46px minmax(0,1fr)}
+  & .fold>button {writing-mode:vertical-rl}
+  & .p-rooms {display:grid;grid-auto-flow:column;grid-auto-columns:minmax(245px,1fr);gap:10px;overflow:auto;min-height:0;grid-template-rows:minmax(0,1fr)}
+  & article {padding:0 10px 10px;overflow:auto}
+  & article.drop {background:#e4efff;box-shadow:inset 0 0 0 2px #457fd0}
+  & h3 {margin:0 0 8px;justify-content:space-between;background:inherit;padding:14px 6px;position:sticky;top:0;z-index:1;border-bottom:1px solid var(--line)}
+  & .p-cards {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+  & article {container-type:inline-size}
+  @container (max-width:300px){& .p-cards{grid-template-columns:1fr}}
+  & .p-student {display:grid;align-items:center;text-align:left;grid-template-columns:auto 1fr auto;gap:6px;padding:8px;background:#f7f9fd;min-height:51px;overflow-wrap:anywhere;font-size:14px}
+  & .p-student[draggable=true]{cursor:grab}
+  & small,& .p-student span {color:#506785;font-size:12px;font-weight:400;display:block}
+  & .p-table {overflow:auto;flex:1;min-height:0}
+  & table {border-collapse:separate;border-spacing:0;width:100%;text-align:left}
+  & th,& td {border-bottom:1px solid var(--line);padding:11px 16px}
+  & th {position:sticky;left:0;background:#f3f6fa;white-space:nowrap;width:135px}
+  & thead>* >* {position:sticky;top:0;background:#eaf1fb;font-weight:bold;z-index:2;font-size:16px}
+  & thead th {z-index:3}
+  & .p-page td {min-width:245px}
+  & .p-bar {height:16px;display:flex;border-radius:5px;overflow:hidden;margin:0 0 5px}
+  & .p-key {display:inline-block;font-size:13px;margin-right:8px;line-height:1.6}
+  & .p-key i {display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:5px}
+  & .p-jump {align-self:center;color:#37577f}
+  & details[open]>.p-rooms {max-height:40vh}
+  & dialog {border:0;border-radius:16px;padding:22px;color:inherit;max-width:min(500px,95vw)}
+  & dialog::backdrop {background:#132c5044}
+  & dialog button {margin:4px}
+  @media(max-width:760px),(max-height:650px){
+    & .p-scroll {height:auto!important;overflow:visible;scroll-snap-type:none}
+    & .p-page {height:auto;min-height:80vh}
+    & .p-layout:not(.fold) {display:flex;flex-direction:column}
+    & article {max-height:55vh;min-height:120px}
+    & .p-rooms {min-height:42vh}
+    & .p-table {max-width:100%}
+  }
+}
+#tab-promotion {
+  & .pa-head, & .pa-note {display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:10px 4px}
+  & .pa-head strong {font-size:21px;letter-spacing:-.04em}
+  & .pa-head span, & .pa-value small {color:#586c85;font-size:14px}
+  & .pa-head label {margin-left:auto;cursor:pointer}
+  & .pa-head input {accent-color:#183966;vertical-align:middle}
+  & .pa-panel {flex:0 1 auto;min-height:0}
+  & .pa-panel table {table-layout:fixed}
+  & .pa-panel th {width:216px;z-index:1}
+  & .pa-panel :is(th,td) {font-size:16px;padding:clamp(12px,2.3vh,26px) clamp(12px,1.5vw,28px)}
+  & .pa-panel thead :is(th,td) {padding-block:14px}
+  & .pa-panel tbody tr:last-child > * {border-bottom:0}
+  & .pa-value {display:flex;gap:6px;align-items:baseline;min-height:32px;flex-wrap:wrap;font-variant-numeric:tabular-nums}
+  & .pa-value strong {font-size:22px}
+  & .pa-value small {margin-left:5px}
+  & .pa-track {display:flex;overflow:hidden;height:27px;border-radius:7px;margin-top:6px}
+  & .pa-panel th:first-child {padding-inline:16px}
+  & .pa-panel thead th:first-child {z-index:3}
+  & .pa-panel tbody th {text-align:left}
+  & .pa-legend {display:grid;grid-template-columns:max-content max-content;gap:6px 13px;margin-top:9px;color:#435873;font-size:13px;font-weight:500}
+  & .pa-legend i {display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;box-shadow:inset 0 0 0 1px #12234216}
+  & .pa-track i {container-type:inline-size;display:grid;place-items:center;font:600 13px system-ui;min-width:0;white-space:nowrap}
+  & .pa-track i+i {box-shadow:inset 1px 0 #ffffffa0}
+  @container (max-width:32px) { & .pa-track b span {display:none} }
+  @container (max-width:15px) { & .pa-track b {display:none} }
+  @media(max-width:760px) { & .pa-panel th {width:132px} & .pa-legend {grid-template-columns:1fr} }
+  @media(max-height:820px) { & .pa-panel :is(td,th) {padding-block:10px} & .pa-head {padding-block:4px} }
+  & .pa-detail {display:none;gap:6px 15px;flex-wrap:wrap;margin-top:10px;color:#405673;font-size:13px}
+  & .pa-detail i {display:inline-block;width:9px;height:9px;margin-right:5px;border-radius:3px}
+  & .pa-head:has(input:checked)+.pa-panel .pa-detail {display:flex}
+  & .pa-note {padding:13px 18px;background:#eaf1fb;border-radius:12px;line-height:1.6}
+  & .pa-note b {color:#214c87}
+  & .pa-note div {flex:1;min-width:190px}
+  & .p-page:has(.pa-panel) .p-jump {margin-top:auto}
+}
