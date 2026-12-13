@@ -69,7 +69,7 @@ createServer(async(req,res)=>{
     req.setEncoding('utf8');
     for await(const part of req){raw+=part;check(raw.length<64000);}
     const q=JSON.parse(raw);
-    const read=['watch','excel'].includes(q.action);
+    const read=q.action==='excel';
     const data=await execute(db,email,read?{...q,action:'read'}:q,FieldValue.serverTimestamp());
     if(q.action==='watch')return subscribe(res,q.year+'/'+data.grade,email,expiry);
     if(q.action==='excel'){

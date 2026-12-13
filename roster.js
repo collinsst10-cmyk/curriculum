@@ -7,6 +7,7 @@
   const root = $('tab-roster');
   const importDialog = $('neisImportDialog');
   let list = [], sel, myRoom, year = '', lead = false, loadingAccess = true;
+  let completed = new Set(), priorSummary, projectionVersion = 0;
   let generation = 0, viewGeneration = 0, roomChecked = false, leadChecked = false;
   let unsub, unsubRoom, unsubSchool, unsubLead;
   let rosterStatus = '', search = '', importData;
@@ -21,6 +22,7 @@
   const canWrite = () => ready() && !!sel?.c && (isAdmin() || (!!myRoom && roomId(sel) === roomId(myRoom)));
   const canView = () => ready() && (isAdmin() || loadingAccess || lead || !!myRoom);
   TAB_GUARDS.roster = ready;
+  window.promotionAccess = () => ready() && !loadingAccess && (lead || myRoom) ? {year, room:roomId(myRoom),lead} : null;
   TAB_GUARDS['student-records'] = canView;
   const canManageLearning = () => ready() && (isAdmin() || lead || !!myRoom);
   const canOpenLearning = () => ready() && (loadingAccess || canManageLearning());
@@ -49,6 +51,7 @@
     learningFilter = 'below';
     unsub?.(); unsubRoom?.(); unsubLead?.();
     unsub = unsubRoom = unsubLead = undefined;
+    completed.clear(); priorSummary = null; projectionVersion++;
     list = []; sel = myRoom = undefined; lead = false; roomChecked = leadChecked = false;
     rosterStatus = ''; search = '';
     loadingAccess = ready();
@@ -58,6 +61,7 @@
 
   function accessChanged() {
     loadingAccess = !roomChecked || !leadChecked;
+    document.dispatchEvent(new Event("promotion-access"));
     if (loadingAccess) { refresh(); return; }
     if (!lead) sel = myRoom;
     else if (!sel) {
@@ -127,7 +131,26 @@
     }, () => { if (ready() && token === Cloud.user?.uid) useYear(null); });
   }
 
+  async function refreshPromotion() {
+    if (!window.promotionRoster || !ready() || !year || !sel || loadingAccess || curTab !== 'roster') return;
+    const includeSix = sel.g === 6 || searchAcrossClasses();
+    const summary = !!myRoom && roomId(myRoom) === roomId(sel) && sel.g > 1;
+    const version = ++projectionVersion;
+    if (!includeSix && !summary) return;
+    try {
+      const result = await window.promotionRoster(includeSix, summary);
+      if (version !== projectionVersion || !ready()) return;
+      completed = result.completed;
+      priorSummary = result.summary;
+      if (curTab === 'roster' && !$('rsRows')?.contains(document.activeElement) && !editingId) render();
+    } catch {
+      if (version === projectionVersion) say('진급·졸업 반영 여부를 확인할 수 없어 기존 명렬표를 표시합니다.');
+    }
+  }
   function watch() {
+    priorSummary = null;
+    projectionVersion++;
+    refreshPromotion();
     const token = ++viewGeneration;
     unsub?.(); unsub = undefined;
     list = [];
@@ -224,7 +247,7 @@
     const box = $('rsRows');
     if (!box) return;
     const canEdit = canWrite() && !searchAcrossClasses();
-    const shown = sorted(list.filter(row => !search || [row.name, row.englishName || ''].some(name => name.toLowerCase().includes(search))));
+    const shown = sorted(list.filter(row => !completed.has(row.id) && (!search || [row.name, row.englishName || ''].some(name => name.toLowerCase().includes(search)))));
     let html = shown.map(row => {
       const editable = canEdit && mayEdit(row) && row.status === 'enrolled';
       if (editable && row.id === editingId) return editableRow(row);
@@ -300,9 +323,10 @@
       return;
     }
     const focus = document.activeElement?.id === 'rsSearch';
-    const enrolled = list.filter(row => row.status === 'enrolled' && row.classId === roomId(sel));
+    const enrolled = list.filter(row => row.status === 'enrolled' && !completed.has(row.id) && row.classId === roomId(sel));
     const canImport = canWrite() && !searchAcrossClasses();
     box.innerHTML = `<div class="rs-top"><h2 class="km-title">${year}학년도 ${searchAcrossClasses() ? '전체 학생 검색' : sel.g + '학년 ' + sel.c + '반 학생'}</h2>${classPicker()}</div>
+      ${priorSummary && roomId(sel) === roomId(myRoom) ? '<details><summary>반편성 확정 당시 학급 구성</summary>' + priorSummary.map(esc).join('<br>') + '</details>' : ''}
       ${renderSummary(enrolled)}
       <div class="card rs-card rs-list-card"><div class="rs-list-head"><h3>학생 목록</h3><div class="rs-search"><label>학생 이름 <input id="rsSearch" type="search" value="${esc(search)}" placeholder="${lead ? '전체 학생 검색' : '이름 검색'}"></label></div></div>
       <p id="rsStatus" class="km-status" role="status"></p>
@@ -325,7 +349,7 @@
     const nav = $('tabs');
     if (nav && ['roster', 'student-records'].includes(curTab)) {
       for (const tab of nav.querySelectorAll('[data-group="cls"]')) {
-        tab.hidden = tab.dataset.tab === 'roster' ? !ready() : !canView();
+        tab.hidden = tab.dataset.tab === 'promotion' ? !TAB_GUARDS.promotion?.() : tab.dataset.tab === 'roster' ? !ready() : !canView();
       }
     }
   }
@@ -840,7 +864,7 @@
   picker.addEventListener('change', chooseClass);
   picker.addEventListener('click', chooseClass);
 
-  RENDER.roster = render;
+  RENDER.roster = () => { render(); refreshPromotion(); };
   $('learningSupportRoster').addEventListener('change', event => {
     if (event.target.matches('[data-dodream-student]')) changeDodreamParticipation(event.target);
     else changeLearningFilter(event);

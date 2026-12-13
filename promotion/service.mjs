@@ -31,7 +31,7 @@ export function nextYear(rows,snapshot,y,g){
       writes.push([root+'memberships/'+id,member]);
     }
     writes.push([root+'classes/'+classId,{year,grade,cls,slots}],
-      ['promotionYears/'+year+'/summaries/'+classId,{stats,source:y,version:snapshot.v}]);
+      ['promotionYears/'+year+'/summaries/'+classId,{statsJson:JSON.stringify(stats),source:y,version:snapshot.v}]);
   }
   check(!index.size,'확정 명렬표 누락');
   return writes;
@@ -42,9 +42,19 @@ export function execute(db,email,q,stamp){
     const read=async path=>(await tx.get(db.doc(path))).data();
     const u=await authorize(read,email,y);
     const root='promotionYears/'+y;
+    if(q.action==='watch'){
+      check(Number.isInteger(q.grade)&&q.grade>=1&&q.grade<=6&&(u.lead||u.grade===q.grade));
+      return {grade:q.grade};
+    }
+    if(q.action==='effective'){
+      check(u.lead||u.grade===6);
+      const grads=(await read(root+'/boards/6'))?.graduates||{};
+      return {ids:Object.keys(grads).filter(id=>grads[id]<=day())};
+    }
     if(q.action==='summary'){
       check(u.room && /^[1-6]-\d+$/.test(u.room));
-      return {summary:await read(root+'/summaries/'+u.room)||null};
+      const prior=await read(root+'/summaries/'+u.room);
+      return {summary:prior?{stats:JSON.parse(prior.statsJson)}:null};
     }
     const grades=q.action==='batch'?[1,2,3,4,5]:[q.grade||u.grade||1];
     if(q.action==='batch')check(u.lead);
@@ -54,6 +64,7 @@ export function execute(db,email,q,stamp){
       const path=root+'/boards/'+g;
       const b=await read(path)||blank();
       const snap=b.snapshot?await read(path+'/snapshots/'+b.snapshot):null;
+      if(snap)snap.groups=snap.groups.map(({statsJson,...group})=>({...group,stats:JSON.parse(statsJson)}));
       check(!b.snapshot||snap?.hash===b.hash,'확정 자료를 확인하세요.');
       const source=db.collection('rosterYears/'+y+'/memberships').where('grade','==',g);
       const rows=(await tx.get(source)).docs.map(d=>({...d.data(),id:d.id})).filter(r=>r.status==='enrolled');
@@ -65,7 +76,8 @@ export function execute(db,email,q,stamp){
       const result=change(rows,b,u,g,cmd);
       const {b:updated,log,snapshot}=result;
       ops.push(['set',path,updated],['create',path+'/logs/'+updated.v,{...log,at:stamp}]);
-      if(snapshot)ops.push(['create',path+'/snapshots/'+updated.v,{...snapshot,at:stamp}]);
+      if(snapshot)ops.push(['create',path+'/snapshots/'+updated.v,{...snapshot,at:stamp,
+        groups:snapshot.groups.map(({stats,...group})=>({...group,statsJson:JSON.stringify(stats)}))}]);
       if(cmd.action==='promote'){
         const target=db.collection('rosterYears/'+(+y+1)+'/memberships').where('grade','==',g+1);
         check((await tx.get(target)).empty,'차년도에 이미 명렬표가 있습니다.');
