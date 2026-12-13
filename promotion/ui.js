@@ -143,15 +143,19 @@
     </section>
     <section class="p-page">${analysis(d)}${btn('up','반편성 작업　↑',false,'p-jump')}</section></div>`;
   }
-  const colors={'남':'#517db4','여':'#b65f83','외국인':'#517db4','국내출생':'#459b98','중도입국':'#9b91c1','비이주배경':'#e4e9f0','미입력':'#9da8b7','미도달':'#cc9540','해당 없음':'#e4e9f0'};
+  const colors={'남':'#416da6','여':'#a44870','외국인':'#416da6','국내출생':'#75bfba','중도입국':'#b0a6d6','비이주배경':'#e4e9f0','미입력':'#9da8b7','미도달':'#cc9540','해당 없음':'#e4e9f0'};
   function analysis(d){
     const groups=d.groups, sizes=groups.map(c=>c.students.length);
     const total=sizes.reduce((a,b)=>a+b,0);
     const rows=[
+      ['성별','sex',['남','여']],
       ['이주배경','mig',['외국인','국내출생','중도입국','비이주배경']],
-      ['기초학력','learning',['미도달','해당 없음']],
-      ['성별','sex',['남','여']]
+      ['기초학력','learning',['미도달','해당 없음']]
     ];
+    function legend(key,keys){
+      const labels=groups.some(c=>new Map(c.stats[key]).has('미입력'))?[...keys,'미입력']:keys;
+      return '<div class="pa-legend">'+labels.map(k=>`<span><i style="background:${colors[k]}"></i>${k}</span>`).join('')+'</div>';
+    }
     function cell(c,key,keys){
       const n=c.students.length;
       if(!n)return '<td>—</td>';
@@ -159,10 +163,10 @@
       const labels=[...keys,'미입력'].filter(num);
       const value=key==='mig'?keys.slice(0,3).reduce((s,k)=>s+num(k),0):num('미도달');
       const main=key==='sex'?keys.map(k=>k+' <strong>'+num(k)+'</strong>명').join('　'):
-        (key==='learning'?'미도달 ':'')+'<strong>'+value+'</strong>명 <small>'+pct(value,n)+'</small>';
+        (key==='learning'?'미도달 ':'이주배경 ')+'<strong>'+value+'</strong>명 <small>'+pct(value,n)+'</small>';
       const detail=labels.map(k=>k+' '+num(k)+'명 ('+pct(num(k),n)+')').join(' · ');
       return `<td><div class="pa-value">${num('미입력')===n?'미입력':main}${num('미입력')&&num('미입력')<n?'<small>미입력 '+num('미입력')+'명</small>':''}</div>
-        <div class="pa-track" role="img" aria-label="${detail}" title="${detail}">${labels.map(k=>`<i style="flex:${num(k)};background:${colors[k]}"></i>`).join('')}</div>
+        <div class="pa-track" role="img" aria-label="${detail}" title="${detail}">${labels.map(k=>`<i title="${k} ${num(k)}명 · ${pct(num(k),n)}" style="flex:${num(k)};background:${colors[k]};color:${['남','여','외국인'].includes(k)?'#fff':'#10233d'}"><b>${num(k)}<span>명</span></b></i>`).join('')}</div>
         <div class="pa-detail">${labels.map(k=>`<span><i style="background:${colors[k]}"></i>${k} ${num(k)}명 · ${pct(num(k),n)}</span>`).join('')}</div></td>`;
     }
     const tips=[];
@@ -179,8 +183,8 @@
     }
     return `<div class="pa-head"><strong>학급 구성 분석</strong><span>배정 ${total}명 기준 · 미배정 ${d.left}명 제외</span>
       <label><input type="checkbox"> 세부 수치</label></div>
-      <div class="p-table pa-panel"><table style="min-width:${120+groups.length*235}px"><thead><tr><th>분석 항목</th>${groups.map(c=>`<td>${c.cls}반　${c.students.length}명</td>`).join('')}</tr></thead>
-      <tbody>${rows.map(([label,key,keys])=>`<tr><th>${label}</th>${groups.map(c=>cell(c,key,keys)).join('')}</tr>`).join('')}</tbody></table></div>
+      <div class="p-table pa-panel"><table style="min-width:${216+groups.length*252}px"><thead><tr><th>분석 항목</th>${groups.map(c=>`<td>${c.cls}반　${c.students.length}명</td>`).join('')}</tr></thead>
+      <tbody>${rows.map(([label,key,keys])=>`<tr><th scope="row">${label}${legend(key,keys)}</th>${groups.map(c=>cell(c,key,keys)).join('')}</tr>`).join('')}</tbody></table></div>
       ${tips.length?'<div class="pa-note"><b>개선사항</b><div>'+tips.join('<br>')+'</div></div>':''}`;
   }
   function settings(d){
@@ -215,6 +219,7 @@
   }
   function paint(){
     const pos=new Map([...root.querySelectorAll('[data-id]')].map(el=>[el.dataset.id,el.getBoundingClientRect()]));
+    const showDetails=find('.pa-head input')?.checked;
     const bottom=find('.p-scroll')?.scrollTop>100;
     const offsets=[...root.querySelectorAll('article,.p-rooms,.p-table')].map(e=>[e.scrollLeft,e.scrollTop]);
     if(!actives().includes(mode))mode=data.grade===6?'grad':'board';
@@ -225,6 +230,7 @@
     <span>${d.grade===6?'':d.status}</span><small class="p-people"></small><small role="status" class="p-state"></small><span class="p-grow"></span>
     <nav>${actives().map(k=>btn(k,tabs[k],false,k===mode?'p-main':'')).join('')}</nav></div>
     ${({board,settings,promote,grad})[mode](d)}<dialog></dialog>`;
+    if(showDetails&&find('.pa-head input'))find('.pa-head input').checked=true;
     status();size();
     if(bottom&&find('.p-scroll'))find('.p-scroll').scrollTop=find('.p-scroll').clientHeight;
     root.querySelectorAll('article,.p-rooms,.p-table').forEach((e,i)=>offsets[i]&&e.scrollTo(...offsets[i]));
